@@ -1,742 +1,502 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls';
-import { FontLoader } from 'three/examples/jsm/loaders/FontLoader';
-import { TextGeometry } from 'three/examples/jsm/geometries/TextGeometry';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { FontLoader } from 'three/addons/loaders/FontLoader.js';
+import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
+import { sections } from './content.js';
 
+const $ = id => document.getElementById(id);
+const ui = {
+  header: $('top-center-div'), tip: $('overview-tip'), infoBox: $('infoBox'),
+  title: $('planetName'), stats: $('planetStats'), dots: $('paginationDots'),
+  planetLabel: $('planetLabel'), dotTooltip: $('dotTooltip'),
+  exit: $('exitChaseBtn'), prev: $('prevBtn'), next: $('nextBtn'), chasePage: $('chasePageBtn'),
+  page: $('page'), pageSections: $('pageSections'),
+};
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const isMobile = () => innerWidth < 1000;
+const N = sections.length;
+const state = { mode: 'overview', index: 0 }; // mode: overview | chase | page
 
-// Scene, camera_overview, Renderer
+// ---------- Text version (also the fallback without WebGL) ----------
+ui.pageSections.innerHTML = sections
+  .map(s => `<section class="page-section" id="page-${s.id}" aria-labelledby="page-${s.id}-title"><h2 id="page-${s.id}-title">${s.title}</h2>${s.html}</section>`)
+  .join('');
+
+// ---------- Renderer ----------
+let renderer = null;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+} catch (err) {
+  console.warn('WebGL is not available, showing the text version.', err);
+}
+
 const scene = new THREE.Scene();
-const camera_overview = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-const camera_follow = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 3000);
+const camLook = new THREE.Vector3(0, -1.5, 0);
+const planets = []; // { mesh, data, orbitLine, activeOrbit, phase }
+let sun, controls;
 
-const renderer = new THREE.WebGLRenderer({ alpha: true });
-renderer.setSize(window.innerWidth, window.innerHeight);
-document.body.appendChild(renderer.domElement);
-
-// Sun (with light)
-const sunGeometry = new THREE.SphereGeometry(2, 32, 32);
-const sunMaterial = new THREE.MeshStandardMaterial({
-    color: 0xFFFF00,
-    emissive: 0xFFFF00,     // glow color
-    emissiveIntensity: 100    // increase intensity for more brightness
-});
-const sun = new THREE.Mesh(sunGeometry, sunMaterial);
-scene.add(sun);
-
-const sunLight = new THREE.PointLight(0xFFFFAA, 20, 100);
-scene.add(sunLight);
-
-const textureLoader = new THREE.TextureLoader();
-const sunGlowTexture = textureLoader.load('https://threejs.org/examples/textures/lensflare/lensflare0.png');
-const sunGlowMaterial = new THREE.SpriteMaterial({
-  map: sunGlowTexture,
-  color: 0xFFFFAA,
-  blending: THREE.AdditiveBlending,
-  transparent: true,
-  opacity: 0.1,
-});
-sunGlowMaterial.depthTest = false;
-const sunGlow = new THREE.Sprite(sunGlowMaterial);
-sunGlow.scale.set(8, 8, 1); // Make it bigger than the sun
-sun.add(sunGlow);
-
-const planetData = [
-    {
-        name: "Mercury", radius: 0.2, orbit: 6, color: 0xaaaaaa, speed: 0.00048, cvHeader: "Who am I?",
-        cvContent: `<div class="about-card">
-                        <h3>Thomas Delaeter</h3>
-                        <div class="img-wrapper">
-                            <img src="./old_pf.jpg" alt="A picture of me." id="profile-pic">
-                        </div>
-                        <p class="tagline">Aspiring Machine learning engineer & Data scientist</p>
-                        <div class="custom-divider"></div>
-                        <p class="description">
-                            <strong>Dynamic, driven, and hard-working</strong> young talent with a strong focus on <span class="accent">effective teamwork</span>.
-                            I use my <span class="accent">enthusiasm</span> to contribute value to a company whose solutions make a real difference.
-                        </p>
-                    
-                    <div class="contact-card">
-                        <div class="contact-row">
-                            <a href="https://www.linkedin.com/in/thomasdelaeter/" target="_blank" class="contact-link">
-                            <i class="bi bi-linkedin"></i> LinkedIn
-                            </a>
-                        </div>
-                        <div class="contact-row">
-                            <a href="mailto:thomas.delaeter@hotmail.com" class="contact-link">
-                            <i class="bi bi-envelope-fill"></i> thomas.delaeter@hotmail.com
-                            </a>
-                        </div>
-                        <div class="contact-row contact-color">
-                        <i class="bi bi-geo-alt-fill"></i> Ghent
-                        </div>
-                        <div class="contact-row">
-                            <a href="tel:+32123456789" class="contact-link">
-                            <i class="bi bi-telephone-fill"></i> +32 468 18 62 20
-                            </a>
-                        </div>
-                    </div>`
-    },
-    {
-        name: "Venus", radius: 0.25, orbit: 7.5, color: 0xffaa00, speed: -0.00035, cvHeader: "Professional History",
-        cvContent: `<div class="about-card">
-                        <h3 class="section-title"><i class="bi bi-briefcase-fill"></i> Experiences</h3>
-                        <div class="custom-divider"></div>
-                        <ul class="list-unstyled timeline-list">
-                            <li>
-                            <span class="timeline-dot"></span>
-                            <div class="timeline-content">
-                                <strong>EUVIP 2025 conference (Best Paper Award)</strong><br>
-                                "Semi-Supervised Deep Subspace clustering for Hyperspectral Images"
-                                <div class="timeline-details">Jun 2025 | Ghent University</div>
-                            </div>
-                            </li>
-                            <li>
-                            <span class="timeline-dot"></span>
-                            <div class="timeline-content">
-                                <strong>Master's thesis</strong><br>
-                                "Semi-Supervised Deep Subspace clustering for Hyperspectral Images"
-                                <div class="timeline-details">Sep 2024 - Jun 2025 | Ghent University</div>
-                            </div>
-                            </li>
-                            <li>
-                            <span class="timeline-dot"></span>
-                            <div class="timeline-content">
-                                <strong>Student job</strong><br>
-                                Data engineering and data scientist
-                                <div class="timeline-details">Summer 2022, 2023, 2024 | SpineWise</div>
-                            </div>
-                            </li>
-                            <li>
-                            <span class="timeline-dot"></span>
-                            <div class="timeline-content">
-                                <strong>School project</strong><br>
-                                Computer vision: automated tree mapping and measurement
-                                <div class="timeline-details">Feb 2024 - Jun 2024 | Ghent University</div>
-                            </div>
-                            </li>
-                            <li>
-                            <span class="timeline-dot"></span>
-                            <div class="timeline-content">
-                                <strong>ExplainMed</strong><br>
-                                Product Development Specialist (Technical Focus)
-                                <div class="timeline-details">2023 | Comon Gent proeftuinen</div>
-                            </div>
-                            </li>
-                            <li>
-                            <span class="timeline-dot"></span>
-                            <div class="timeline-content">
-                                <strong>Internship</strong><br>
-                                Data engineering and data scientist
-                                <div class="timeline-details">Feb 2022 - Jun 2022 | Forcit</div>
-                            </div>
-                            </li>
-                            <li>
-                            <span class="timeline-dot"></span>
-                            <div class="timeline-content">
-                                <strong>Bachelor's thesis</strong><br>
-                                <span>"Neutraalpositie bepaling van de rug op basis van dagdagelijkse activiteiten"</span>
-                                <div class="timeline-details">Sep 2021 - Jun 2022 | HoGent</div>
-                            </div>
-                            </li>
-                        </ul>
-                        </div>
-                        `
-    },
-    {
-        name: "Earth", radius: 0.3, orbit: 9, color: 0x0000ff, speed: 0.0003, cvHeader: 'Background',
-        cvContent: `<div class="about-card">
-                    <h3 class="section-title"><i class="bi bi-mortarboard-fill"></i> Studies</h3>
-                    <div class="custom-divider"></div>
-                    <ul class="list-unstyled timeline-list">
-                        <li>
-                        <span class="timeline-dot"></span>
-                        <div class="timeline-content">
-                            <strong>Transition Program & Master</strong><br>
-                            MSc Information Engineering Technology
-                            <div class="timeline-details">Sep 2022 - Jun 2025 | Ghent University</div>
-                        </div>
-                        </li>                        
-                        <li>
-                        <span class="timeline-dot"></span>
-                        <div class="timeline-content">
-                            <strong>Bachelor</strong><br>
-                            Applied Computer Sciences
-                            <div class="timeline-details">Sep 2019 - Jun 2022 | HoGent</div>
-                        </div>
-                        </li>
-                        <li>
-                        <span class="timeline-dot"></span>
-                        <div class="timeline-content">
-                            <strong>Secondary Education</strong><br>
-                            Sciences - Mathematics
-                            <div class="timeline-details">Sep 2013 - Jun 2019 | Sint-Godelieve-Instituut Lennik</div>
-                        </div>
-                        </li>
-                    </ul>
-                    </div>
-                    `
-    },
-    {
-        name: "Mars", radius: 0.28, orbit: 11, color: 0xff2200, speed: 0.00024, cvHeader: "Technical Expertise",
-        cvContent: `<div class="about-card">
-                        <h3 class="section-title"><i class="bi bi-bar-chart-fill"></i> My Skills</h3>
-                        <div class="custom-divider"></div>
-                        <div class="img-wrapper">
-                            <img src="./skill_radar.png" alt="A radar plot of my skills." class="scaled-img">
-                        </div>
-                    </div>`
-    },
-    {
-        name: "Jupiter", radius: 0.6, orbit: 14, color: 0xffbb77, speed: 0.00013, cvHeader: "Personal Skills & Languages",
-        cvContent: `<div class="about-card">
-                    <h3 class="section-title"><i class="bi bi-stars"></i> Personal Skills</h3>
-                    <div class="custom-divider"></div>
-                    <ul class="list-unstyled d-flex justify-content-between flex-wrap text-center">
-                        <li class="d-flex align-items-center"><i class="bi bi-brush-fill mr-2 text-primary"></i>Creative</li>
-                        <li class="d-flex align-items-center"><i class="bi bi-lightbulb-fill mr-2 text-warning"></i>Problem Solver</li>
-                        <li class="d-flex align-items-center"><i class="bi bi-arrow-up-right-circle-fill mr-2 text-success"></i>Tenacious</li>
-                        <li class="d-flex align-items-center"><i class="bi bi-people-fill mr-2 text-info"></i>Mediator</li>
-                    </ul>
-                    </div>
-                    <div class="about-card">
-                    <h3 class="section-title"><i class="bi bi-translate"></i> Languages</h3>
-                    <div class="custom-divider"></div>
-                    <div class="languages-grid">
-                        <div><span class="chip-cl">Dutch</span></div>
-                        <div>▰▰▰▰▰</div>
-                        <div>Native (C2)</div>
-                        <div><span class="chip-cl">English</span></div>
-                        <div>▰▰▰▰▱</div>
-                        <div>Fluent (C1)</div>
-                        <div><span class="chip-cl">French</span></div>
-                        <div>▰▰▰▱▱</div>
-                        <div>Intermediate (B1)</div>
-                        <div><span class="chip-cl">German</span></div>
-                        <div>▰▱▱▱▱</div>
-                        <div>Notions</div>
-                    </div>
-                    </div>
-                    `
-    },
-    {
-        name: "Saturn", radius: 0.5, orbit: 17, color: 0xffddaa, speed: 0.0001, cvHeader: "More About Me",
-        cvContent: `<div class="about-card">
-                        <h3 class="section-title">Interests</h3>
-                        <div class="custom-divider"></div>
-                        <div class="hobby-chips">
-                            <span class="chip">Volleyball 🏐</span>
-                            <span class="chip">Guitar 🎸</span>
-                            <span class="chip">Photography 📸</span>
-                        </div>
-                    </div>
-                    <div class="about-card">
-                        <h3 class="section-title">Extra</h3>
-                        <div class="custom-divider"></div>
-                        <div class="hobby-chips">
-                            <span class="chip">Drivers License B 🚗</span>
-                        </div>
-                    </div>
-                    <div class="about-card">
-                        <h3 class="section-title">References</h3>
-                        <div class="custom-divider"></div>
-                        <p>Available upon request.</p>
-                    </div>`
-    },
-    {
-        name: "Uranus", radius: 0.4, orbit: 20, color: 0x66ffff, speed: -0.00007, cvHeader: "What's Next?",
-        cvContent: `<div class="about-card">
-                    <h3 class="section-title"><i class="bi bi-rocket-takeoff"></i> Next Steps</h3>
-                    <div class="custom-divider"></div>
-                    <p>
-                        Actively seeking opportunities in <strong>Machine Learning Engineering</strong> or <strong>Data Science</strong>.<br>
-                        Let’s build something impactful together!
-                    </p>
-                    <p>
-                        <i>Favorite quote:</i><br>
-                        “If art is how we decorate space, then music is how we decorate time.” — Jean-Michel Basquiat
-                    </p>
-                    </div>
-                    `
-    },
-    {
-        name: "Neptune", radius: 0.4, orbit: 23, color: 0x3333ff, speed: 0.00005, cvHeader: "Coming soon!",
-        cvContent: `<div class="about-card" style="text-align:center;">
-                        <h3 class="section-title"><i class="bi bi-camera-fill"></i> Photo Archives</h3>
-                        <div class="custom-divider"></div>
-                        <p>
-                            I’m currently working on a new project to share my photography and personal archives.
-                            <br><br>
-                            <strong>Coming soon at:</strong>
-                            <br>
-                            <span style="color:#3489db;">https://archives.thomas.delaeter.com</span>
-                        </p>
-                        <a class="archive-btn disabled bp-1" href="#" tabindex="-1" aria-disabled="true">
-                            <i class="bi bi-clock-history"></i> Coming Soon
-                        </a>
-                        <!-- 
-                            When the site is live, update the <a> tag above to:
-                            <a class="archive-btn" href="https://archives.thomas.delaeter.com" target="_blank">
-                            <i class="bi bi-camera"></i> Visit Photo Archives
-                            </a>
-                        -->
-                    </div>
-                    `
-    },
-];
-
-const planets = [];
-const planetChaseDistScale = [];
-
-planetData.forEach(p => {
-    const geometry = new THREE.SphereGeometry(p.radius, 32, 32);
-    const material = new THREE.MeshStandardMaterial({ color: p.color });
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.userData = { orbit: p.orbit, speed: p.speed };
-    scene.add(mesh);
-
-    if (p.name === "Saturn") {
-        const ringInner = p.radius * 1.15;
-        const ringOuter = p.radius * 1.6;
-        const ringGeometry = new THREE.RingGeometry(ringInner, ringOuter, 128);
-        // Make it look “icy” with a transparent white
-        const ringMaterial = new THREE.MeshBasicMaterial({
-            color: 0xffffff,
-            side: THREE.DoubleSide,
-            transparent: true,
-            opacity: 0.55
-        });
-        const ringMesh = new THREE.Mesh(ringGeometry, ringMaterial);
-
-        // Rotate rings to be tilted like Saturn’s
-        ringMesh.rotation.x = Math.PI / 2.5; // adjust as you like!
-
-        mesh.add(ringMesh); // attach rings to Saturn!
-    }
-
-    const orbitRadius = p.orbit;
-    const solidOrbitGeometry = new THREE.RingGeometry(orbitRadius, orbitRadius + 0.05, 256);
-    const solidOrbitMaterial = new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -4,
-        opacity: 0.28,
-        transparent: true
-    });
-    const solidOrbitMesh = new THREE.Mesh(solidOrbitGeometry, solidOrbitMaterial);
-    solidOrbitMesh.rotation.x = Math.PI / 2;
-
-    scene.add(solidOrbitMesh);
-
-    // Dashed line orbit (initially hidden)
-    const dashedOrbitLine = createDashedOrbit(orbitRadius + 0.025);
-    dashedOrbitLine.visible = false; // only show when active
-    dashedOrbitLine.renderOrder = 1;
-    scene.add(dashedOrbitLine);
-
-    p._solidOrbitMesh = solidOrbitMesh;
-    p._dashedOrbitLine = dashedOrbitLine;
-
-    planets.push(mesh);
-    planetChaseDistScale.push(p.orbit / 20); // scale distance relative to orbit
-});
-
-// camera_overview + Controls
-// camera_overview.position.z = 20;
-const controls = new OrbitControls(camera_overview, renderer.domElement);
-const radius = 13;
-const theta = Math.PI / 4;  // 45 degrees from the Y axis
-const phi = Math.PI / 4;    // 45 degrees around the Y axis
-
-camera_overview.position.set(
-    radius * Math.sin(theta) * Math.cos(phi),
-    radius * Math.cos(theta) - 4,
-    radius * Math.sin(theta) * Math.sin(phi)
-);
-camera_overview.lookAt(0, -2, 0);
-
-camera_follow.position.set(
-    0, 5, 0
-)
-camera_follow.lookAt(2, 2, 2)
-
-let planetToFollow = planets[0];
-let activeCamera = camera_overview;
-let planetIndex = 0;
-
-
-const topBox = document.getElementById('top-center-div');
-const infoBox = document.getElementById('infoBox');
-
-window.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowUp') {
-        activeCamera = camera_overview;
-        controls.object = activeCamera;
-        controls.enabled = true;
-        infoBox.style.display = 'none'; // hide info
-        topBox.style.display = 'flex';
-        showMobileArrows(false);
-        showExitChaseBtn(false);
-        if (clickMeTextMesh) clickMeTextMesh.visible = true;
-        if (clickMeTextMesh2) clickMeTextMesh2.visible = true;
-        setOverviewTipVisible(true);
-        updateOrbitRings()
-    }
-    if (event.key === 'ArrowDown') {
-        activeCamera = camera_follow;
-        controls.enabled = false;
-        infoBox.style.display = 'block';
-        topBox.style.display = 'none';
-        showMobileArrows(true);
-        showExitChaseBtn(true);
-        if (clickMeTextMesh) clickMeTextMesh.visible = false;
-        if (clickMeTextMesh2) clickMeTextMesh2.visible = false;
-        setOverviewTipVisible(false);
-        updateOrbitRings()
-    }
-    if (event.key === 'ArrowRight') {
-        planetIndex = (planetIndex + 1) % planets.length;
-        planetToFollow = planets[planetIndex];
-        updateActiveDot();
-        updateInfoBox();
-
-    }
-    if (event.key === 'ArrowLeft') {
-        planetIndex = (planetIndex - 1 + planets.length) % planets.length;
-        planetToFollow = planets[planetIndex];
-        updateActiveDot();
-        updateInfoBox();
-    }
-});
-
-const ambientLight = new THREE.AmbientLight(0xffffff, 0.15);
-scene.add(ambientLight);
-
-let previousPos = new THREE.Vector3();
-
-function updateInfoBox() {
-
-    document.getElementById('planetName').textContent = planetData[planetIndex].cvHeader || planetData[planetIndex].name;
-    document.getElementById('planetStats').innerHTML = planetData[planetIndex].cvContent || '';
+if (renderer) {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.domElement.id = 'space';
+  renderer.domElement.setAttribute('role', 'img');
+  renderer.domElement.setAttribute('aria-label', 'Interactive solar system. Each planet is a section of my CV; all content is also available as a text page.');
+  document.body.prepend(renderer.domElement);
+  buildScene();
+} else {
+  document.body.classList.add('no-webgl');
 }
-updateInfoBox();
 
-
-// Animation loop
-function animate() {
-    requestAnimationFrame(animate);
-    
-    const isMobile = window.innerWidth < 1000;
-    const tooltip = document.getElementById('planetTooltip');
-
-    // --- "click me" wrapping around sun
-    const sunRadius = 2;
-    const textOrbitRadius = sunRadius + 0.4;
-    const tilt = Math.PI / 7;
-
-    if (clickMeTextMesh) {
-        const time = Date.now() * 0.6 * 0.001; // slightly faster
-        const tilt = Math.PI / 7; // adjust for more/less tilt
-
-        const x = sun.position.x + textOrbitRadius * Math.cos(time);
-        const y = sun.position.y + textOrbitRadius * Math.sin(tilt) * Math.sin(time);
-        const z = sun.position.z + textOrbitRadius * Math.cos(tilt) * Math.sin(time);
-
-        clickMeTextMesh.position.set(x, y, z);
-
-        // Makes the text "stand up" perpendicular to the sun, facing outward
-        clickMeTextMesh.lookAt(
-            clickMeTextMesh.position.clone().sub(sun.position).normalize().add(clickMeTextMesh.position)
-        );
-    }
-    if (clickMeTextMesh2) {
-        const time = Date.now() * 0.6 * 0.001 + Math.PI; // Offset by 180 degrees
-        const x = sun.position.x + textOrbitRadius * Math.cos(time);
-        const y = sun.position.y + textOrbitRadius * Math.sin(tilt) * Math.sin(time);
-        const z = sun.position.z + textOrbitRadius * Math.cos(tilt) * Math.sin(time);
-
-        clickMeTextMesh2.position.set(x, y, z);
-        clickMeTextMesh2.lookAt(
-            clickMeTextMesh2.position.clone().sub(sun.position).normalize().add(clickMeTextMesh2.position)
-    );
+// Seeded random so textures and stars look the same on every visit.
+function rng(seed) {
+  return () => {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
-    
-    if (!isMobile && activeCamera === camera_follow) {
-        const planet = planetToFollow;
-        const data = planetData[planetIndex];
 
-        // Clone position and lift it above the planet
-        const labelPosition = planet.position.clone().add(new THREE.Vector3(0, data.radius + .05, 0));
-        labelPosition.project(camera_follow);
+function canvasTexture(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
-        const x = (labelPosition.x * 0.5 + 0.5) * window.innerWidth;
-        const y = (-labelPosition.y * 0.5 + 0.5) * window.innerHeight;
-
-        tooltip.style.transform = `translate(-50%, -100%) translate(${x}px, ${y}px)`;
-        tooltip.textContent = data.name;
-        tooltip.style.display = 'block'
-        
+function planetTexture({ colors, banded }, seed) {
+  const rand = rng(seed);
+  return canvasTexture(256, 128, (g, w, h) => {
+    g.fillStyle = colors[0];
+    g.fillRect(0, 0, w, h);
+    if (banded) {
+      for (let y = 0; y < h; y += 2 + Math.floor(rand() * 6)) {
+        g.globalAlpha = 0.35 + rand() * 0.5;
+        g.fillStyle = colors[Math.floor(rand() * colors.length)];
+        g.fillRect(0, y, w, 2 + rand() * 7);
+      }
     } else {
-        tooltip.style.display = 'none';
-    }
-
-    if (planetData[planetIndex].name === "Venus") {
-        infoBox.classList.add('experiences-active');
-        tooltip.style.display = 'none';
-    } else {
-        infoBox.classList.remove('experiences-active');
-        if (!isMobile && activeCamera===camera_follow)
-            tooltip.style.display = 'block'
-    }
-
-    previousPos.copy(planetToFollow.position);
-    const time = Date.now() * 0.001;
-    planets.forEach((planet, i) => {
-        const orbit = planet.userData.orbit;
-        const speed = planet.userData.speed;
-        planet.position.set(
-            orbit * Math.cos(time * speed * 1000),
-            0,
-            orbit * Math.sin(time * speed * 1000)
-        );
-    });
-
-    // Compute Earth velocity direction
-    const velocity = planetToFollow.position.clone().sub(previousPos).normalize();
-    if (planetData[planetIndex].speed < 0) velocity.negate();
-    // Compute velocity-based direction
-    const forward = velocity.clone().normalize();
-    // Create a sideways (right) vector
-    const up = new THREE.Vector3(0, 1, 0);
-    const right = new THREE.Vector3().crossVectors(up, forward).normalize();
-
-    // Create custom offset
-    const offset = forward.clone()
-        .multiplyScalar(-1.5 * planetChaseDistScale[planetIndex])  // behind (1.5)
-        .add(up.clone().multiplyScalar(.2))             // above
-        .add(right.clone().multiplyScalar(2));         // to the right (plus) left (neg) (.1)
-
-    // Apply offset to camera
-    camera_follow.position.copy(planetToFollow.position.clone().add(offset));
-
-    const lookTarget = planetToFollow.position.clone().add(velocity.clone().multiplyScalar(1)).add(new THREE.Vector3(0.02, 0.5, -0.03));
-    camera_follow.lookAt(
-        (lookTarget.x + sun.position.x) / 3,
-        (lookTarget.y + sun.position.y) / 3,
-        (lookTarget.z + sun.position.z) / 3
-    );
-
-    controls.object = activeCamera;
-    renderer.render(scene, activeCamera);
-}
-
-// --- PAGINATION DOTS (Clickable + Tooltip with cvHeader) ---
-
-const paginationDotsContainer = document.getElementById('paginationDots');
-const tooltip = document.getElementById('planetTooltip');
-
-function renderPaginationDots() {
-    paginationDotsContainer.innerHTML = '';
-    for (let i = 0; i < planets.length; i++) {
-        const dot = document.createElement('span');
-        dot.classList.add('pagination-dot');
-        if (i === planetIndex) dot.classList.add('active');
-        dot.dataset.index = i;
-
-        // Show tooltip with cvHeader on hover
-        dot.addEventListener('mouseenter', (e) => {
-            const data = planetData[i];
-            // Use cvHeader if it exists, otherwise fallback to name
-            tooltip.textContent = data.cvHeader || data.name;
-            // Get bounding rect for the dot (for positioning)
-            const rect = dot.getBoundingClientRect();
-            tooltip.style.left = `${rect.left + rect.width / 2}px`;
-            tooltip.style.top = `${rect.top - 18}px`;
-            tooltip.style.transform = "translate(-50%, -100%)";
-            tooltip.style.display = 'block';
-        });
-        dot.addEventListener('mouseleave', () => {
-            tooltip.style.display = 'none';
-        });
-
-        // Click to jump to that planet/tab
-        dot.addEventListener('click', () => {
-            planetIndex = i;
-            planetToFollow = planets[planetIndex];
-            updateActiveDot();
-            updateInfoBox();
-        });
-
-        paginationDotsContainer.appendChild(dot);
-    }
-}
-function updateActiveDot() {
-    const dots = paginationDotsContainer.children;
-    for (let i = 0; i < dots.length; i++) {
-        dots[i].classList.toggle('active', i === planetIndex);
-    }
-    updateOrbitRings()
-}
-renderPaginationDots();
-
-function updateOrbitRings() {
-  planetData.forEach((p, i) => {
-    if (p._solidOrbitMesh && p._dashedOrbitLine) {
-      if (activeCamera === camera_follow && i === planetIndex) {
-        p._solidOrbitMesh.visible = false;
-        p._dashedOrbitLine.visible = true;
-      } else {
-        p._solidOrbitMesh.visible = true;
-        p._dashedOrbitLine.visible = false;
+      for (let i = 0; i < 90; i++) {
+        g.globalAlpha = 0.12 + rand() * 0.35;
+        g.fillStyle = colors[1 + Math.floor(rand() * (colors.length - 1))];
+        g.beginPath();
+        g.ellipse(rand() * w, rand() * h, 4 + rand() * 22, 3 + rand() * 12, rand() * Math.PI, 0, Math.PI * 2);
+        g.fill();
       }
     }
   });
 }
 
-
-// In case you programmatically change planetIndex somewhere else, call updateActiveDot();
-// --- Mobile Arrow Navigation ---
-function triggerArrow(key) {
-  const event = new KeyboardEvent('keydown', { key });
-  window.dispatchEvent(event);
-}
-
-document.querySelector('.left-arrow').addEventListener('click', () => triggerArrow('ArrowLeft'));
-document.querySelector('.right-arrow').addEventListener('click', () => triggerArrow('ArrowRight'));
-
-const showMobileArrows = (show) => {
-  document.querySelectorAll('.mobile-arrow').forEach(el => {
-    el.style.display = show ? 'flex' : 'none';
+function glowTexture() {
+  return canvasTexture(256, 256, (g, w) => {
+    const grad = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+    grad.addColorStop(0, 'rgba(255,240,200,1)');
+    grad.addColorStop(0.25, 'rgba(255,200,110,0.55)');
+    grad.addColorStop(0.6, 'rgba(255,150,60,0.12)');
+    grad.addColorStop(1, 'rgba(255,140,40,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, w);
   });
-};
-const showExitChaseBtn = (show) => {
-  document.getElementById('exitChaseBtn').style.display = show ? 'flex' : 'none';
-};
-
-document.getElementById('exitChaseBtn').addEventListener('click', () => {
-  // Simulate pressing ArrowUp (overview mode)
-  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
-  showExitChaseBtn(false);
-  if (clickMeTextMesh) clickMeTextMesh.visible = true;
-  if (clickMeTextMesh2) clickMeTextMesh2.visible = true;
-  updateOrbitRings()
-});
-showExitChaseBtn(false);
-
-window.addEventListener('resize', () => {
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  camera_overview.aspect = window.innerWidth / window.innerHeight;
-  camera_overview.updateProjectionMatrix();
-
-  camera_follow.aspect = window.innerWidth / window.innerHeight;
-  camera_follow.updateProjectionMatrix();
-});
-
-const raycaster = new THREE.Raycaster();
-const mouse = new THREE.Vector2();
-
-renderer.domElement.addEventListener('pointerdown', (event) => {
-    mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
-    mouse.y = - (event.clientY / window.innerHeight) * 2 + 1;
-    raycaster.setFromCamera(mouse, activeCamera);
-    const intersects = raycaster.intersectObject(sun, true);
-    if (intersects.length > 0) {
-        // Switch to chase cam
-        activeCamera = camera_follow;
-        controls.enabled = false;
-        infoBox.style.display = 'block';
-        topBox.style.display = 'none';
-        showMobileArrows(true);
-        showExitChaseBtn(true);
-        if (clickMeTextMesh) clickMeTextMesh.visible = false;
-        if (clickMeTextMesh2) clickMeTextMesh2.visible = false;
-        setOverviewTipVisible(false);
-        updateOrbitRings()
-    }
-});
-
-const loader = new FontLoader(); // Only one loader
-let textMesh;        // Your name text
-let clickMeTextMesh; // The "click me" text
-
-
-// "click me" orbiting the sun
-loader.load('https://threejs.org/examples/fonts/helvetiker_regular.typeface.json', (font) => {
-    const textGeo = new TextGeometry('click me', {
-        font: font,
-        size: 0.32,
-        height: 0.04,
-        depth: .1,
-        curveSegments: 10,
-    });
-    const material = new THREE.MeshStandardMaterial({
-        color: 0xffd580,
-        metalness: 0.4,
-        roughness: 0.3,
-        emissive: 0x222211
-    });
-    clickMeTextMesh = new THREE.Mesh(textGeo, material);
-    textGeo.center();
-    scene.add(clickMeTextMesh);
-});
-
-let clickMeTextMesh2;
-loader.load('https://threejs.org/examples/fonts/helvetiker_regular.typeface.json', (font) => {
-    const textGeo2 = new TextGeometry('click me', {
-        font: font,
-        size: 0.32,
-        height: 0.04,
-        depth: .1,
-        curveSegments: 10,
-    });
-    const material2 = new THREE.MeshStandardMaterial({
-        color: 0xffd580,
-        metalness: 0.4,
-        roughness: 0.3,
-        emissive: 0x222211
-    });
-    clickMeTextMesh2 = new THREE.Mesh(textGeo2, material2);
-    textGeo2.center();
-    scene.add(clickMeTextMesh2);
-});
-
-animate();
-
-function setAppHeight() {
-  document.documentElement.style.setProperty('--app-height', `${window.innerHeight}px`);
 }
-window.addEventListener('resize', setAppHeight);
-setAppHeight();
 
-function setOverviewTipVisible(isVisible) {
-  const tip = document.getElementById('overview-tip');
-  tip.style.opacity = isVisible ? "1" : "0";
-  tip.style.pointerEvents = isVisible ? "auto" : "none";
-}
-setOverviewTipVisible(true);
-
-function createDashedOrbit(radius, color = 0x6ac7f5, dashes = 32) {
-  const segments = dashes * 2;
-  const points = [];
-  for (let i = 0; i <= segments; i++) {
-    const theta = (i / segments) * Math.PI * 2;
-    points.push(new THREE.Vector3(
-      Math.cos(theta) * radius,
-      0,
-      Math.sin(theta) * radius
-    ));
+function buildScene() {
+  // Sun: unlit textured sphere + two additive glow sprites.
+  sun = new THREE.Mesh(
+    new THREE.SphereGeometry(2, 64, 64),
+    new THREE.MeshBasicMaterial({ map: planetTexture({ colors: ['#ffc94d', '#ffe27a', '#ff9f2e', '#fff1a8'] }, 7) }),
+  );
+  sun.userData.isSun = true;
+  scene.add(sun);
+  const glow = glowTexture();
+  for (const [scale, opacity] of [[9, 0.85], [22, 0.22]]) {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity }));
+    sprite.scale.set(scale, scale, 1);
+    sun.add(sprite);
   }
-  const geometry = new THREE.BufferGeometry().setFromPoints(points);
-  const material = new THREE.LineDashedMaterial({
-    color,
-    dashSize: 0.22,
-    gapSize: 0.12,
-    linewidth: 2, // Note: Only works on some platforms
-    transparent: true,
-    opacity: 0.85
+  scene.add(new THREE.PointLight(0xfff1d6, 3.2, 0, 0)); // no decay: outer planets stay visible
+  scene.add(new THREE.AmbientLight(0xffffff, 0.16));
+
+  // Starfield
+  const rand = rng(42);
+  const starCount = 2500, pos = new Float32Array(starCount * 3), col = new Float32Array(starCount * 3);
+  const tint = [new THREE.Color('#ffffff'), new THREE.Color('#cfe3ff'), new THREE.Color('#fff1d0')];
+  for (let i = 0; i < starCount; i++) {
+    const v = new THREE.Vector3(rand() * 2 - 1, rand() * 2 - 1, rand() * 2 - 1).normalize().multiplyScalar(400 + rand() * 600);
+    pos.set([v.x, v.y, v.z], i * 3);
+    const c = tint[Math.floor(rand() * tint.length)].clone().multiplyScalar(0.5 + rand() * 0.5);
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  starGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }));
+  stars.name = 'stars';
+  scene.add(stars);
+
+  // Planets, their orbits and invisible, larger hit spheres for easier clicking.
+  const hitMaterial = new THREE.MeshBasicMaterial({ visible: false });
+  sections.forEach((s, i) => {
+    const p = s.planet;
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(p.radius, 48, 48),
+      new THREE.MeshStandardMaterial({ map: planetTexture(p, 100 + i), roughness: 0.95, metalness: 0 }),
+    );
+    mesh.rotation.z = 0.2;
+    if (p.rings) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(p.radius * 1.25, p.radius * 2.1, 128),
+        new THREE.MeshStandardMaterial({ color: 0xe8dcc0, side: THREE.DoubleSide, transparent: true, opacity: 0.6, roughness: 1 }),
+      );
+      ring.rotation.x = Math.PI / 2.5;
+      mesh.add(ring);
+    }
+    const hit = new THREE.Mesh(new THREE.SphereGeometry(Math.max(p.radius * 2.2, 0.7), 12, 12), hitMaterial);
+    hit.userData.index = i;
+    mesh.add(hit);
+    scene.add(mesh);
+
+    const orbitLine = new THREE.LineLoop(circleGeometry(p.orbit, 256), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3 }));
+    const activeOrbit = new THREE.Line(circleGeometry(p.orbit, 128), new THREE.LineDashedMaterial({ color: 0x6ac7f5, dashSize: 0.22, gapSize: 0.12, transparent: true, opacity: 0.9 }));
+    activeOrbit.computeLineDistances();
+    activeOrbit.visible = false;
+    scene.add(orbitLine, activeOrbit);
+    planets.push({ mesh, hit, data: s, orbitLine, activeOrbit, phase: i * 2.39996 });
   });
-  const line = new THREE.Line(geometry, material);
-  line.computeLineDistances(); // **IMPORTANT** for dashes to show
-  return line;
+
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.enablePan = false;
+  controls.minDistance = 6;
+  controls.maxDistance = 90;
+  controls.target.copy(camLook);
+  camera.position.copy(overviewHome());
+  camera.lookAt(camLook);
+
+  addClickMeText();
 }
+
+function circleGeometry(r, segments) {
+  const pts = [];
+  for (let i = 0; i <= segments; i++) {
+    const a = (i / segments) * Math.PI * 2;
+    pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
+  }
+  return new THREE.BufferGeometry().setFromPoints(pts);
+}
+
+// "click me" text orbiting the sun (overview only).
+// The npm package no longer ships the example fonts, so the font comes from the matching GitHub tag.
+const clickMe = [];
+function addClickMeText() {
+  new FontLoader().load('https://cdn.jsdelivr.net/gh/mrdoob/three.js@r187/examples/fonts/helvetiker_regular.typeface.json', font => {
+    const geo = new TextGeometry('click me', { font, size: 0.32, depth: 0.06, curveSegments: 8 });
+    geo.center();
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x6a4a1a, roughness: 0.4 });
+    for (let k = 0; k < 2; k++) {
+      const m = new THREE.Mesh(geo, mat);
+      m.userData.offset = k * Math.PI;
+      clickMe.push(m);
+      scene.add(m);
+    }
+  }, undefined, err => console.warn('Could not load the "click me" font', err));
+}
+
+// ---------- Camera targets & transitions ----------
+function overviewHome() {
+  // Same viewing angle as before; step back on portrait screens so the system fits.
+  const dir = new THREE.Vector3(6.5, 7.2, 6.5).normalize();
+  const dist = 11.7 * Math.max(1, 0.85 / camera.aspect);
+  return controls.target.clone().addScaledVector(dir, dist);
+}
+
+const _radial = new THREE.Vector3(), _forward = new THREE.Vector3(), _dir = new THREE.Vector3();
+function chaseTarget(i, outPos, outLook) {
+  const { mesh, data } = planets[i];
+  const r = data.planet.radius;
+  _radial.copy(mesh.position).normalize();
+  _forward.set(-_radial.z, 0, _radial.x).multiplyScalar(Math.sign(data.planet.speed));
+  // Behind the planet, a bit towards the sun and above: we see its lit side with the orbit ahead.
+  _dir.copy(_radial).multiplyScalar(-0.55).addScaledVector(_forward, -1).add(new THREE.Vector3(0, 0.45, 0)).normalize();
+  outPos.copy(mesh.position).addScaledVector(_dir, r * 5 + 1.2);
+  outLook.copy(mesh.position);
+}
+
+let transition = null; // { t0, dur, fromPos, fromLook }
+function startTransition() {
+  if (!renderer) return;
+  transition = { t0: performance.now(), dur: reducedMotion.matches ? 0 : 1500, fromPos: camera.position.clone(), fromLook: camLook.clone() };
+  controls.enabled = false;
+}
+const ease = u => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+
+// ---------- UI rendering ----------
+function renderDots() {
+  ui.dots.innerHTML = '';
+  sections.forEach((s, i) => {
+    const dot = document.createElement('button');
+    dot.type = 'button';
+    dot.className = 'pagination-dot';
+    dot.setAttribute('aria-label', `${i + 1}. ${s.title}`);
+    const show = () => {
+      const r = dot.getBoundingClientRect();
+      ui.dotTooltip.textContent = s.title;
+      ui.dotTooltip.style.left = `${r.left + r.width / 2}px`;
+      ui.dotTooltip.style.top = `${r.top - 12}px`;
+      ui.dotTooltip.classList.add('visible');
+    };
+    const hide = () => ui.dotTooltip.classList.remove('visible');
+    dot.addEventListener('mouseenter', show);
+    dot.addEventListener('focus', () => dot.matches(':focus-visible') && show());
+    dot.addEventListener('mouseleave', hide);
+    dot.addEventListener('blur', hide);
+    dot.addEventListener('click', () => {
+      hide();
+      if (state.mode === 'chase') goTo(i); else enterChase(i);
+    });
+    ui.dots.appendChild(dot);
+  });
+}
+
+function syncUI() {
+  const chase = state.mode === 'chase';
+  const s = sections[state.index];
+  document.body.dataset.mode = state.mode;
+  ui.infoBox.hidden = !chase;
+  ui.infoBox.classList.toggle('wide', chase && !!s.wide);
+  for (const b of [ui.exit, ui.prev, ui.next, ui.chasePage]) b.hidden = !chase;
+  [...ui.dots.children].forEach((d, i) => {
+    d.classList.toggle('active', i === state.index && chase);
+    if (i === state.index && chase) d.setAttribute('aria-current', 'step'); else d.removeAttribute('aria-current');
+  });
+  planets.forEach((p, i) => {
+    const active = chase && i === state.index;
+    p.activeOrbit.visible = active;
+    p.orbitLine.visible = !active;
+  });
+  clickMe.forEach(m => (m.visible = state.mode === 'overview'));
+  if (!chase) ui.planetLabel.classList.remove('visible');
+}
+
+function renderPanel() {
+  const s = sections[state.index];
+  ui.title.textContent = s.title;
+  ui.stats.innerHTML = s.html;
+  // Reset scroll position of the (SimpleBar) scroller for the new section.
+  const scroller = ui.infoBox.querySelector('.simplebar-content-wrapper') || ui.infoBox.querySelector('.right-div-inner');
+  if (scroller) scroller.scrollTop = 0;
+}
+
+function setHash(hash) {
+  history.replaceState(null, '', hash ? `#${hash}` : location.pathname + location.search);
+}
+
+// ---------- Navigation ----------
+function enterChase(i = state.index) {
+  if (!renderer) return openPage(sections[i]?.id);
+  state.index = (i + N) % N;
+  state.mode = 'chase';
+  renderPanel();
+  syncUI();
+  startTransition();
+  setHash(sections[state.index].id);
+}
+
+function goTo(i) {
+  state.index = (i + N) % N;
+  renderPanel();
+  syncUI();
+  startTransition();
+  setHash(sections[state.index].id);
+}
+
+function exitChase() {
+  state.mode = 'overview';
+  syncUI();
+  startTransition();
+  setHash('');
+  ui.header.querySelector('#exploreBtn')?.focus({ preventScroll: true });
+}
+
+let modeBeforePage = 'overview';
+function openPage(sectionId) {
+  if (state.mode !== 'page') modeBeforePage = state.mode;
+  state.mode = 'page';
+  ui.page.hidden = false;
+  syncUI();
+  renderer?.setAnimationLoop(null); // save battery while reading
+  const target = sectionId && document.getElementById(`page-${sectionId}`);
+  if (target) target.scrollIntoView();
+  else ui.page.scrollTop = 0;
+  ui.page.focus({ preventScroll: true });
+  setHash(sectionId || 'page');
+}
+
+function closePage() {
+  if (!renderer) return;
+  ui.page.hidden = true;
+  state.mode = modeBeforePage;
+  syncUI();
+  renderer.setAnimationLoop(frame);
+  setHash(state.mode === 'chase' ? sections[state.index].id : '');
+}
+
+function route() {
+  const hash = decodeURIComponent(location.hash.slice(1));
+  const i = sections.findIndex(s => s.id === hash);
+  if (hash === 'page') return openPage();
+  if (i >= 0) {
+    if (state.mode === 'page' || !renderer) return openPage(hash);
+    return state.mode === 'chase' ? goTo(i) : enterChase(i);
+  }
+}
+
+$('exploreBtn').addEventListener('click', () => enterChase(state.index));
+$('pageViewBtn').addEventListener('click', () => openPage());
+ui.chasePage.addEventListener('click', () => openPage(sections[state.index].id));
+$('backToSpaceBtn').addEventListener('click', closePage);
+$('printBtn').addEventListener('click', () => window.print());
+ui.exit.addEventListener('click', exitChase);
+ui.prev.addEventListener('click', () => goTo(state.index - 1));
+ui.next.addEventListener('click', () => goTo(state.index + 1));
+addEventListener('hashchange', route);
+
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (state.mode === 'page') {
+    if (e.key === 'Escape' && renderer) closePage();
+    return;
+  }
+  const overview = state.mode === 'overview', chase = state.mode === 'chase';
+  const inPanel = ui.infoBox.contains(document.activeElement);
+  const k = e.key;
+  if (overview && (k === 'ArrowDown' || (k === 'Enter' && document.activeElement === document.body))) enterChase();
+  else if (chase && (k === 'Escape' || (k === 'ArrowUp' && !inPanel))) exitChase();
+  else if (chase && k === 'ArrowRight') goTo(state.index + 1);
+  else if (chase && k === 'ArrowLeft') goTo(state.index - 1);
+  else return;
+  e.preventDefault();
+});
+
+// Click (not drag) on the sun or a planet. Hover shows the section title.
+if (renderer) {
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const pick = e => {
+    ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const hit = raycaster.intersectObjects([sun, ...planets.map(p => p.hit)], false)[0];
+    if (!hit) return null;
+    return hit.object === sun ? { sun: true } : { index: hit.object.userData.index };
+  };
+  let down = null;
+  renderer.domElement.addEventListener('pointerdown', e => (down = { x: e.clientX, y: e.clientY }));
+  renderer.domElement.addEventListener('pointerup', e => {
+    if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
+    const target = pick(e);
+    if (!target) return;
+    if (target.sun) { if (state.mode === 'overview') enterChase(); }
+    else if (state.mode === 'chase') goTo(target.index);
+    else enterChase(target.index);
+  });
+  renderer.domElement.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse') return;
+    const target = pick(e);
+    renderer.domElement.style.cursor = target ? 'pointer' : '';
+    if (target && !target.sun && state.mode === 'overview') {
+      ui.dotTooltip.textContent = sections[target.index].title;
+      ui.dotTooltip.style.left = `${e.clientX}px`;
+      ui.dotTooltip.style.top = `${e.clientY - 14}px`;
+      ui.dotTooltip.classList.add('visible');
+    } else if (!ui.dots.contains(document.activeElement)) {
+      ui.dotTooltip.classList.remove('visible');
+    }
+  });
+}
+
+// ---------- Animation ----------
+let simTime = 0, last = performance.now(), viewShift = 0;
+const _toPos = new THREE.Vector3(), _toLook = new THREE.Vector3(), _v = new THREE.Vector3();
+
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  simTime += dt * (reducedMotion.matches ? 0.1 : 1);
+
+  planets.forEach(p => {
+    const a = simTime * p.data.planet.speed * 1000 + p.phase;
+    p.mesh.position.set(p.data.planet.orbit * Math.cos(a), 0, p.data.planet.orbit * Math.sin(a));
+    p.mesh.rotation.y += dt * 0.3;
+  });
+  sun.rotation.y += dt * 0.03;
+  scene.getObjectByName('stars').rotation.y += dt * 0.002;
+
+  const textR = 2.4, tilt = Math.PI / 7;
+  clickMe.forEach(m => {
+    const t = simTime * 0.6 + m.userData.offset;
+    m.position.set(textR * Math.cos(t), textR * Math.sin(tilt) * Math.sin(t), textR * Math.cos(tilt) * Math.sin(t));
+    m.lookAt(_v.copy(m.position).multiplyScalar(2));
+  });
+
+  // Camera
+  if (state.mode === 'chase') chaseTarget(state.index, _toPos, _toLook);
+  else { _toPos.copy(overviewHome()); _toLook.copy(controls.target); }
+  if (transition) {
+    const u = transition.dur ? Math.min(1, (now - transition.t0) / transition.dur) : 1;
+    const e = ease(u);
+    camera.position.lerpVectors(transition.fromPos, _toPos, e);
+    camera.position.y += Math.sin(Math.PI * e) * transition.fromPos.distanceTo(_toPos) * 0.25; // arc over the sun
+    camLook.lerpVectors(transition.fromLook, _toLook, e);
+    camera.lookAt(camLook);
+    if (u >= 1) {
+      transition = null;
+      if (state.mode === 'overview') controls.enabled = true;
+    }
+  } else if (state.mode === 'chase') {
+    camera.position.copy(_toPos);
+    camLook.copy(_toLook);
+    camera.lookAt(camLook);
+  } else {
+    controls.update();
+    camLook.copy(controls.target);
+  }
+
+  // Keep the followed planet centred in the free space left of the panel.
+  let targetShift = 0;
+  if (state.mode === 'chase' && !isMobile()) targetShift = (innerWidth - ui.infoBox.getBoundingClientRect().left) / 2;
+  viewShift += (targetShift - viewShift) * (reducedMotion.matches ? 1 : Math.min(1, dt * 6));
+  if (Math.abs(viewShift) > 0.5) camera.setViewOffset(innerWidth, innerHeight, viewShift, 0, innerWidth, innerHeight);
+  else camera.clearViewOffset();
+
+  // Planet name above the followed planet (desktop).
+  if (state.mode === 'chase' && !isMobile() && !transition) {
+    const p = planets[state.index];
+    _v.copy(p.mesh.position).add(new THREE.Vector3(0, p.data.planet.radius * 1.6, 0)).project(camera);
+    ui.planetLabel.textContent = p.data.planet.name;
+    ui.planetLabel.style.left = `${(_v.x * 0.5 + 0.5) * innerWidth}px`;
+    ui.planetLabel.style.top = `${(-_v.y * 0.5 + 0.5) * innerHeight}px`;
+    ui.planetLabel.classList.add('visible');
+  } else ui.planetLabel.classList.remove('visible');
+
+  renderer.render(scene, camera);
+}
+
+function onResize() {
+  document.documentElement.style.setProperty('--app-height', `${innerHeight}px`);
+  if (!renderer) return;
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', onResize);
+onResize();
+
+// ---------- Start ----------
+renderDots();
+renderPanel();
+syncUI();
+if (renderer) renderer.setAnimationLoop(frame);
+if (location.hash) route();
+else if (!renderer) openPage();

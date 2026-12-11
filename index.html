@@ -2,71 +2,110 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <title>Thomas Delaeter portfolio</title>
-    <style>
-      body { margin: 0; }
-    </style>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Thomas Delaeter · Data engineer</title>
+    <meta name="description" content="Portfolio of Thomas Delaeter, data engineer at Sirus (Ghent, Belgium): smart-city data platforms, dbt, Microsoft Fabric, Kafka and machine learning research.">
+    <meta name="theme-color" content="#111122">
+    <link rel="canonical" href="https://thomas-delaeter.github.io/">
+    <meta property="og:type" content="profile">
+    <meta property="og:title" content="Thomas Delaeter · Data engineer">
+    <meta property="og:description" content="Explore my CV as a solar system: experience, projects at Sirus, skills and more.">
+    <meta property="og:url" content="https://thomas-delaeter.github.io/">
+    <meta property="og:image" content="https://thomas-delaeter.github.io/old_pf.jpg">
+    <link rel="icon" href="saturn.png" type="image/png">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "Person",
+      "name": "Thomas Delaeter",
+      "jobTitle": "Data engineer",
+      "worksFor": { "@type": "Organization", "name": "Sirus", "url": "https://sirus.be" },
+      "alumniOf": [{ "@type": "CollegeOrUniversity", "name": "Ghent University" }, { "@type": "CollegeOrUniversity", "name": "HoGent" }],
+      "address": { "@type": "PostalAddress", "addressLocality": "Ghent", "addressCountry": "BE" },
+      "url": "https://thomas-delaeter.github.io/",
+      "sameAs": ["https://www.linkedin.com/in/thomasdelaeter/", "https://github.com/Thomas-Delaeter"]
+    }
+    </script>
+
     <script type="importmap">
     {
       "imports": {
-        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-        "three/examples/jsm/controls/OrbitControls": "https://unpkg.com/three@0.160.0/examples/jsm/controls/OrbitControls.js",
-        "three/examples/jsm/loaders/FontLoader": "https://unpkg.com/three@0.160.0/examples/jsm/loaders/FontLoader.js",
-        "three/examples/jsm/geometries/TextGeometry": "https://unpkg.com/three@0.160.0/examples/jsm/geometries/TextGeometry.js"
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
       }
     }
     </script>
-    <script type="module" src="/main.js"></script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    
-    <link rel="icon" href="saturn.png" type="image/png">
-    
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/simplebar@latest/dist/simplebar.min.css" />
-    <script src="https://cdn.jsdelivr.net/npm/simplebar@latest/dist/simplebar.min.js"></script>
-
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/simplebar@6.3.3/dist/simplebar.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/simplebar@6.3.3/dist/simplebar.min.js" defer></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.3.1/dist/css/bootstrap.min.css" integrity="sha384-ggOyR0iXCbMQv3Xipma34MD+dH/1fQ784/j6cY/iJTQUOhcWr7x9JvoRxT2MZw1T" crossorigin="anonymous">
     <link rel="stylesheet" href="styles.css">
+    <script type="module" src="main.js"></script>
   </head>
   <body>
-    <div id="top-center-div">
+    <a class="skip-link" href="#page">Skip to the text version</a>
+
+    <header id="top-center-div">
       <h1>Thomas Delaeter</h1>
       <div class="custom-divider"></div>
-      <h3>portfolio website</h3>
-    </div>
-
-    <div id="planetTooltip" class="custom-tooltip">Planet Info</div>
-
-    <div class="right-div" id="infoBox">
-      <h3 id="planetName">Planet Name</h3>
-        <div class="right-div-inner" data-simplebar >
-        <div id="planetStats">Stats go here</div>
+      <p class="subtitle">Data engineer at <a href="https://sirus.be" target="_blank" rel="noopener noreferrer">Sirus</a> · Ghent</p>
+      <div class="hero-actions">
+        <button type="button" class="btn-pill primary" id="exploreBtn"><i class="bi bi-rocket-takeoff-fill" aria-hidden="true"></i> Explore</button>
+        <button type="button" class="btn-pill" id="pageViewBtn"><i class="bi bi-file-earmark-text" aria-hidden="true"></i> Read as page</button>
       </div>
+    </header>
+
+    <div id="planetLabel" class="custom-tooltip" aria-hidden="true"></div>
+    <div id="dotTooltip" class="custom-tooltip" aria-hidden="true"></div>
+
+    <section class="right-div" id="infoBox" aria-labelledby="planetName" hidden>
+      <h2 id="planetName">Planet name</h2>
+      <div class="right-div-inner" data-simplebar data-simplebar-auto-hide="false">
+        <div id="planetStats" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <div class="chase-keys" id="chaseKeys" aria-hidden="true">
+      <span><kbd>←</kbd><kbd>→</kbd> travel</span>
+      <span><kbd>↑</kbd> or <kbd>Esc</kbd> overview</span>
+      <span><i class="bi bi-mouse" aria-hidden="true"></i> click any planet</span>
     </div>
 
     <div id="overview-tip" class="overview-tip">
-      <span class="bi bi-mouse"></span>
-      <span>Click&nbsp;the&nbsp;sun</span>
-      <span class="overview-tip-arrows">
-      <span class="tip-divider">|</span>
-        <span>use arrows </span>
-        <span class="bi bi-arrow-down-circle-fill" style="vertical-align:-3px;"></span>
-        <span class="bi bi-arrow-up-circle-fill" style="vertical-align:-3px;"></span>
-        <span>, then </span>
-        <span class="bi bi-arrow-left-circle-fill" style="vertical-align:-3px;"></span>
-        <span class="bi bi-arrow-right-circle-fill" style="vertical-align:-3px;"></span>
-        <span> for navigation</span>
+      <i class="bi bi-mouse" aria-hidden="true"></i>
+      <span>Click the sun or a planet</span>
+      <span class="overview-tip-keys">
+        <span class="tip-divider">|</span>
+        <kbd>↓</kbd> to enter, <kbd>←</kbd><kbd>→</kbd> to travel, <kbd>Esc</kbd> to leave
       </span>
     </div>
 
-    
-    <div class="pagination-dots" id="paginationDots"></div>
-    <script type="module" src="/main.js"></script>
-    
-    <div class="mobile-arrow left-arrow"><i class="bi bi-arrow-left-circle-fill"></i></div>
-    <div class="mobile-arrow right-arrow"><i class="bi bi-arrow-right-circle-fill"></i></div>
-    <div class="mobile-exit-chase" id="exitChaseBtn" style="display:none;">
-      <i class="bi bi-x-circle-fill"></i>
-    </div>
+    <nav class="chase-nav" id="chaseNav" aria-label="Sections">
+      <button type="button" class="nav-btn exit-btn" id="exitChaseBtn" aria-label="Back to overview" title="Back to overview" hidden><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+      <button type="button" class="nav-btn" id="prevBtn" aria-label="Previous section" title="Previous" hidden><i class="bi bi-arrow-left" aria-hidden="true"></i></button>
+      <div class="pagination-dots" id="paginationDots"></div>
+      <button type="button" class="nav-btn" id="nextBtn" aria-label="Next section" title="Next" hidden><i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+      <button type="button" class="nav-btn" id="chasePageBtn" aria-label="Read as page" title="Read as page" hidden><i class="bi bi-file-earmark-text" aria-hidden="true"></i></button>
+    </nav>
+
+    <main id="page" class="page-view" hidden tabindex="-1">
+      <div class="page-toolbar">
+        <button type="button" class="btn-pill primary" id="backToSpaceBtn"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to the solar system</button>
+        <button type="button" class="btn-pill" id="printBtn"><i class="bi bi-printer" aria-hidden="true"></i> Print / save as PDF</button>
+      </div>
+      <div class="page-header">
+        <h1>Thomas Delaeter</h1>
+        <p class="subtitle">Data engineer at Sirus · Ghent, Belgium</p>
+      </div>
+      <div id="pageSections"></div>
+    </main>
+
+    <noscript>
+      <div class="noscript">
+        <h1>Thomas Delaeter</h1>
+        <p>Data engineer at Sirus, Ghent. This portfolio needs JavaScript.
+        Find me on <a href="https://www.linkedin.com/in/thomasdelaeter/">LinkedIn</a>.</p>
+      </div>
+    </noscript>
   </body>
 </html>
